@@ -295,11 +295,19 @@ def is_done(doc):
 # ---------- season records ----------
 
 def record_rows(kind, year):
+    """Every player's season line, team by team (the league-wide list leaves out part-timers)."""
+    rows = []
+    for team_id in sorted(TEAM_CODE):
+        rows += team_record_rows(kind, year, team_id)
+    return rows
+
+
+def team_record_rows(kind, year, team_id):
     cols = BAT_COLS if kind == "hitter" else PIT_COLS
     sort = "pa" if kind == "hitter" else "ip"
     rows = []
-    for page in range(1, 31):
-        html = fetch(f"/players/records/{kind}?year={year}&min=0&sort={sort}&dir=desc&page={page}")
+    for page in range(1, 6):
+        html = fetch(f"/players/records/{kind}?year={year}&min=0&teamId={team_id}&sort={sort}&dir=desc&page={page}")
         t = BeautifulSoup(html, "lxml").find("table")
         if not t or not t.find("tbody"):
             break

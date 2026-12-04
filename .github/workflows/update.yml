@@ -1,0 +1,75 @@
+name: 야구다이어리 업데이트
+
+on:
+  push:
+    branches: [probe]
+    paths: [.github/workflows/update.yml]
+  schedule:
+    # 시즌 중(3~11월) 매일 23:47 KST (= 14:47 UTC)
+    - cron: "47 14 * 3-11 *"
+    # 매달 1일 12:13 KST: 비시즌에 저장소가 60일 넘게 조용하면 GitHub가 예약 실행을 끄므로 깨워 둔다
+    - cron: "13 3 1 * *"
+  workflow_dispatch:
+    inputs:
+      year:
+        description: "시즌 연도 (비우면 올해)"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: diary-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.event_name != 'schedule' || github.event.schedule == '47 14 * 3-11 *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install beautifulsoup4 lxml
+      - name: (test) remove two games so the run has something to add
+        if: github.event_name == 'push'
+        run: |
+          python3 - <<'PY'
+          import json
+          d=json.load(open('data.json',encoding='utf-8'))
+          for k in ['20260929-HH-SS-1','20260930-HH-SS-1']: print(k, d['games'].pop(k, None) is not None)
+          json.dump(d,open('data.json','w',encoding='utf-8'),ensure_ascii=False,indent=1)
+          PY
+          git -c user.name=t -c user.email=t@t commit -qam "test: remove two games"
+      - name: data.json 갱신
+        run: |
+          if [ -n "${{ github.event.inputs.year }}" ]; then
+            python3 tools/update.py --year "${{ github.event.inputs.year }}"
+          else
+            python3 tools/update.py --year 2026
+          fi
+      - name: 바뀌었으면 커밋
+        run: |
+          git diff --quiet -- data.json && { echo "바뀐 것 없음"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data.json
+          git commit -m "자동 업데이트 $(TZ=Asia/Seoul date +%Y-%m-%d)"
+          git push
+
+  keepalive:
+    if: github.event.schedule == '13 3 1 * *'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: 오래 조용했으면 빈 커밋
+        run: |
+          last=$(git log -1 --format=%ct)
+          now=$(date +%s)
+          if [ $(( (now - last) / 86400 )) -lt 25 ]; then echo "최근 커밋 있음"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --allow-empty -m "keepalive: 예약 실행 유지"
+          git push

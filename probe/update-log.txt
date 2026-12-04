@@ -1,5 +1,7 @@
 2026 한화 정규시즌: 일정 159경기, 끝났거나 취소 159경기
-오류: fetch failed https://www.yagoonara.com/players/records/hitter?year=2026&min=0&sort=pa&dir=desc&page=1: HTTP Error 403: Forbidden
-season docs {}
-standings {'asOf': '2026-10-12', 'label': '2026 정규시즌 최종', 'rows': [{'d': 5, 'l': 49, 'team': 'KT', 'w': 90}, {'d': 3, 'l': 58, 'team': 'SS', 'w': 83}, {'d': 2, 'l': 63, 'team': 'HT', 'w': 79}, {'d': 1, 'l': 65, 'team': 'LG', 'w': 78}, {'d': 5, 'l': 66, 'team': 'OB', 'w': 73}, {'d': 5, 'l': 74, 'team': 'SK', 'w': 65}, {'d': 3, 'l': 77, 'team': 'LT', 'w': 64}, {'d': 2, 'l': 78, 'team': 'NC', 'w': 64}, {'d': 4, 'l': 83, 'team': 'HH', 'w': 57}, {'d': 4, 'l': 90, 'team': 'WO', 'w': 50}]}
+  season bat: 133 players
+  season pit: 100 players
+data.json 갱신: games_added=0 games_updated=0 season=5 league=1
+season docs {'2026-bat1': 50, '2026-bat2': 50, '2026-bat3': 33, '2026-pit1': 50, '2026-pit2': 50}
+standings {'asOf': '2026-12-04', 'label': '2026 정규시즌', 'rows': [{'team': 'KT', 'w': 90, 'd': 5, 'l': 49}, {'team': 'SS', 'w': 83, 'd': 3, 'l': 58}, {'team': 'HT', 'w': 79, 'd': 2, 'l': 63}, {'team': 'LG', 'w': 78, 'd': 1, 'l': 65}, {'team': 'OB', 'w': 73, 'd': 5, 'l': 66}, {'team': 'SK', 'w': 65, 'd': 5, 'l': 74}, {'team': 'LT', 'w': 64, 'd': 3, 'l': 77}, {'team': 'NC', 'w': 64, 'd': 2, 'l': 78}, {'team': 'HH', 'w': 57, 'd': 4, 'l': 83}, {'team': 'WO', 'w': 50, 'd': 4, 'l': 90}]}
 games 174 174

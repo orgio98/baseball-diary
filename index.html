@@ -860,17 +860,29 @@ render();
 
 /* ---------- 저장소: 이 브라우저(localStorage) ---------- */
 const LS_KEY='bd-data-v1';
-const Store={d:{games:{},season:{},league:{}},subs:[],warned:false};
+/* meta.edited[id]: 'user' = 코멘트·직관만 바꾼 경기, 'full' = 직접 추가·수정한 경기
+   meta.deleted[id]: 직접 지운 경기, meta.standEdited: 순위를 직접 고침, meta.seed: 마지막으로 합친 data.json 버전 */
+const Store={d:{games:{},season:{},league:{},meta:newMeta()},subs:[],warned:false};
 const clone=v=>JSON.parse(JSON.stringify(v));
+function newMeta(){return {edited:{},deleted:{},standEdited:false,seed:''}}
+const USER_KEYS=['comment','attended'];
+function markEdit(col,id,patch){
+  const m=Store.d.meta;
+  if(col==='league'){m.standEdited=true;return}
+  if(col!=='games')return;
+  delete m.deleted[id];
+  const onlyUser=patch&&Object.keys(patch).every(k=>USER_KEYS.includes(k)||k==='updatedAt');
+  m.edited[id]=onlyUser&&m.edited[id]!=='full'?'user':'full';
+}
 function saveStore(){try{localStorage.setItem(LS_KEY,JSON.stringify(Store.d));return true}catch(e){return false}}
 function persist(){
   if(!saveStore()&&!Store.warned){Store.warned=true;toast('이 브라우저에 저장하지 못했습니다. 백업 내보내기로 파일을 받아 두세요.')}
   Store.subs.forEach(f=>{try{f()}catch(e){}});
 }
 function docRef(col,id){return{
-  async set(v){(Store.d[col]=Store.d[col]||{})[id]=clone(v);persist()},
-  async update(p){const cur=(Store.d[col]||{})[id];if(!cur)throw new Error('not found');Object.assign(cur,clone(p));persist()},
-  async delete(){if(Store.d[col])delete Store.d[col][id];persist()},
+  async set(v){(Store.d[col]=Store.d[col]||{})[id]=clone(v);markEdit(col,id,null);persist()},
+  async update(p){const cur=(Store.d[col]||{})[id];if(!cur)throw new Error('not found');Object.assign(cur,clone(p));markEdit(col,id,p);persist()},
+  async delete(){if(Store.d[col])delete Store.d[col][id];if(col==='games'){Store.d.meta.deleted[id]=true;delete Store.d.meta.edited[id]}persist()},
   onSnapshot(cb){const f=()=>{const x=(Store.d[col]||{})[id];cb({exists:!!x,data:()=>x})};Store.subs.push(f);f()}
 }}
 const localDb={
@@ -883,10 +895,34 @@ const localDb={
 function fromBackup(j){
   if(!j||typeof j!=='object'||!j.games||typeof j.games!=='object'||Array.isArray(j.games))return null;
   const obj=v=>v&&typeof v==='object'&&!Array.isArray(v)?v:{};
-  return {games:obj(j.games),season:obj(j.season),league:obj(j.league)};
+  const m=Object.assign(newMeta(),obj(j.meta));
+  m.edited=obj(m.edited);m.deleted=obj(m.deleted);m.standEdited=!!m.standEdited;m.seed=String(m.seed||'');
+  return {games:obj(j.games),season:obj(j.season),league:obj(j.league),meta:m};
+}
+const seedVer=j=>String(j&&(j.updatedAt||j.exportedAt)||'');
+/* data.json의 새 기록을 이 브라우저 기록에 합친다. 직접 쓴 코멘트·직관, 직접 수정·삭제한 경기는 그대로 둔다. */
+function mergeSeed(cur,seed){
+  const m=cur.meta;let added=0,updated=0;
+  Object.keys(seed.games).forEach(id=>{
+    if(m.deleted[id])return;
+    const r=seed.games[id],l=cur.games[id],e=m.edited[id];
+    if(!r||!r.date||!r.away||!r.home)return;
+    if(!l){cur.games[id]=clone(r);added++;return}
+    if(e==='full')return;
+    const x=clone(r);
+    USER_KEYS.forEach(k=>{
+      const empty=x[k]==null||x[k]===''||x[k]===false;
+      if(e==='user'?l[k]!==undefined:(empty&&l[k]))x[k]=l[k];
+    });
+    if(JSON.stringify(x)!==JSON.stringify(l)){cur.games[id]=x;updated++}
+  });
+  if(Object.keys(seed.season).length)cur.season=clone(seed.season);
+  const rs=seed.league.standings,ls=cur.league.standings;
+  if(rs&&(!ls||!m.standEdited||String(rs.asOf||'')>String(ls.asOf||''))){cur.league.standings=clone(rs);if(m.standEdited&&ls)m.standEdited=false}
+  return {added,updated};
 }
 function exportBackup(){
-  const out={app:'baseball-diary',version:1,exportedAt:new Date().toISOString(),games:Store.d.games,season:Store.d.season,league:Store.d.league};
+  const out={app:'baseball-diary',version:1,exportedAt:new Date().toISOString(),games:Store.d.games,season:Store.d.season,league:Store.d.league,meta:Store.d.meta};
   const n=new Date(),fn='baseball-diary-backup-'+n.getFullYear()+pad(n.getMonth()+1)+pad(n.getDate())+'.json';
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(out,null,1)],{type:'application/json'}));a.download=fn;
   document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);
@@ -898,15 +934,21 @@ $('importFile').addEventListener('change',async e=>{
   if(!d){toast('야구다이어리 백업 파일이 아닙니다.');return}
   const n=Object.keys(d.games).length;
   if(!confirm('이 브라우저의 기록을 백업 파일 내용(경기 '+n+'건)으로 바꿉니다. 계속할까요?'))return;
-  Store.d=d;S.drafts={};persist();toast('백업 파일을 불러왔습니다. 경기 '+n+'건');
+  d.meta.seed='';Store.d=d;S.drafts={};persist();toast('백업 파일을 불러왔습니다. 경기 '+n+'건');
 });
 (async()=>{
-  let d=null;
+  let d=null,seed=null,ver='';
   try{const raw=localStorage.getItem(LS_KEY);if(raw)d=fromBackup(JSON.parse(raw))}catch(e){d=null}
+  try{const r=await fetch('data.json',{cache:'no-store'});if(r.ok){const j=await r.json();seed=fromBackup(j);ver=seedVer(j)}}catch(e){seed=null}
   if(!d){
-    try{const r=await fetch('data.json',{cache:'no-store'});if(r.ok)d=fromBackup(await r.json())}catch(e){d=null}
-    if(d){Store.d=d;saveStore()}
-  }else Store.d=d;
+    if(seed){Store.d=seed;Store.d.meta=newMeta();Store.d.meta.seed=ver;saveStore()}
+  }else{
+    Store.d=d;
+    if(seed&&ver!==d.meta.seed){
+      const res=mergeSeed(Store.d,seed);Store.d.meta.seed=ver;saveStore();
+      if(res.added||res.updated)setTimeout(()=>toast('새 기록을 반영했습니다. 추가 '+res.added+' · 갱신 '+res.updated),600);
+    }
+  }
   const db=localDb;S.db=db;S.canWrite=true;
   db.collection('games').onSnapshot(snap=>{
     const m=new Map();

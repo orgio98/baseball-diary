@@ -1,0 +1,5 @@
+2026 한화 정규시즌: 일정 159경기, 끝났거나 취소 159경기
+오류: fetch failed https://www.yagoonara.com/players/records/hitter?year=2026&min=0&sort=pa&dir=desc&page=1: HTTP Error 403: Forbidden
+season docs {}
+standings {'asOf': '2026-10-12', 'label': '2026 정규시즌 최종', 'rows': [{'d': 5, 'l': 49, 'team': 'KT', 'w': 90}, {'d': 3, 'l': 58, 'team': 'SS', 'w': 83}, {'d': 2, 'l': 63, 'team': 'HT', 'w': 79}, {'d': 1, 'l': 65, 'team': 'LG', 'w': 78}, {'d': 5, 'l': 66, 'team': 'OB', 'w': 73}, {'d': 5, 'l': 74, 'team': 'SK', 'w': 65}, {'d': 3, 'l': 77, 'team': 'LT', 'w': 64}, {'d': 2, 'l': 78, 'team': 'NC', 'w': 64}, {'d': 4, 'l': 83, 'team': 'HH', 'w': 57}, {'d': 4, 'l': 90, 'team': 'WO', 'w': 50}]}
+games 174 174

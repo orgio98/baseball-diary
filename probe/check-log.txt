@@ -1,0 +1,2 @@
+  ! 20260502-HH-SS-1: RuntimeError: fetch failed https://www.yagoonara.com/schedule/19211: HTTP Error 403: Forbidden
+check 2026: same=23 different=8 missing=0

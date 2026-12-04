@@ -1,0 +1,38 @@
+name: check-2026
+on:
+  push:
+    branches: [probe]
+    paths: [tools/update.py, .github/workflows/check.yml]
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install beautifulsoup4 lxml
+      - name: Rebuild 2026 Hanwha games and compare
+        run: python3 tools/update.py --check 2026 --report probe/check-report.md
+      - name: Try a normal update on a copy
+        run: |
+          cp data.json /tmp/data-copy.json
+          python3 tools/update.py --data /tmp/data-copy.json --year 2026 | tee probe/update-log.txt
+          python3 - <<'PY' >> probe/update-log.txt
+          import json
+          a=json.load(open('data.json',encoding='utf-8')); b=json.load(open('/tmp/data-copy.json',encoding='utf-8'))
+          print('season docs', {k:len(v.get('rows',[])) for k,v in b['season'].items() if k.startswith('2026-')})
+          print('standings', b['league']['standings'])
+          print('games', len(a['games']), len(b['games']))
+          PY
+      - name: Save
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add probe
+          git commit -m "check output" || exit 0
+          git push

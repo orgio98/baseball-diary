@@ -1,0 +1,29 @@
+name: probe
+on:
+  push:
+    branches: [probe]
+    paths: [probe/urls.txt, .github/workflows/probe.yml]
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pages
+        run: |
+          mkdir -p probe/out
+          while read -r name url; do
+            [ -z "$name" ] && continue
+            code=$(curl -sS -L -m 30 -A "baseball-diary-updater/1.0 (+https://github.com/orgio98/baseball-diary)" \
+              -o "probe/out/$name.html" -w "%{http_code}" "$url" || echo ERR)
+            echo "$name $code $(wc -c < probe/out/$name.html 2>/dev/null)" | tee -a probe/out/status.txt
+            sleep 2
+          done < probe/urls.txt
+      - name: Save
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add probe/out
+          git commit -m "probe output" || exit 0
+          git push

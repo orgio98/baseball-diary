@@ -1,0 +1,6 @@
+schedule-hh https://www.yagoonara.com/teams/10/schedule
+squad-hh https://www.yagoonara.com/teams/10/squad
+hitter-p1 https://www.yagoonara.com/players/records/hitter?year=2026&min=1&sort=pa&dir=desc&page=1
+pitcher-p1 https://www.yagoonara.com/players/records/pitcher?year=2026&min=1&sort=ip&dir=desc&page=1
+team-stats https://www.yagoonara.com/team-stats
+home https://www.yagoonara.com/

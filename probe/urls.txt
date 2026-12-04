@@ -1,10 +1,6 @@
-robots https://www.yagoonara.com/robots.txt
-standings https://www.yagoonara.com/standings
-game-19063 https://www.yagoonara.com/schedule/19063
-game-19110 https://www.yagoonara.com/schedule/19110
-game-128016 https://www.yagoonara.com/schedule/128016
-game-19598 https://www.yagoonara.com/schedule/19598
-hitter-p3 https://www.yagoonara.com/players/records/hitter?year=2026&min=1&sort=pa&dir=desc&page=3
-hitter-p4 https://www.yagoonara.com/players/records/hitter?year=2026&min=1&sort=pa&dir=desc&page=4
-player-6692-season https://www.yagoonara.com/players/6692/season
-player-3556-season https://www.yagoonara.com/players/3556/season
+h-min0-p1 https://www.yagoonara.com/players/records/hitter?year=2026&min=0&sort=pa&dir=desc&page=1
+h-min0-p7 https://www.yagoonara.com/players/records/hitter?year=2026&min=0&sort=pa&dir=desc&page=7
+p-min0-p1 https://www.yagoonara.com/players/records/pitcher?year=2026&min=0&sort=ip&dir=desc&page=1
+h-team10 https://www.yagoonara.com/players/records/hitter?year=2026&min=0&team=10&sort=pa&dir=desc&page=1
+h-teamId10 https://www.yagoonara.com/players/records/hitter?year=2026&min=0&teamId=10&sort=pa&dir=desc&page=1
+game-19083 https://www.yagoonara.com/schedule/19083

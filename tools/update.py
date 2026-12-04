@@ -33,7 +33,7 @@ except ImportError:  # pragma: no cover
 
 BASE = "https://www.yagoonara.com"
 UA = "baseball-diary-updater/1.0 (+https://github.com/orgio98/baseball-diary)"
-DELAY = 1.5  # seconds between requests, to be gentle with the site
+DELAY = float(os.environ.get("DIARY_DELAY", "5"))  # seconds between requests; the site blocks fast crawling
 KST = timezone(timedelta(hours=9))
 HANWHA = 10
 TEAM_CODE = {1: "SS", 2: "HT", 3: "LT", 4: "LG", 5: "OB", 6: "NC", 7: "SK", 8: "KT", 9: "WO", 10: "HH"}
@@ -45,8 +45,13 @@ BAT_COLS = ["타율", "경기", "타석", "타수", "득점", "안타", "2루타
 PIT_COLS = ["평균자책", "경기", "승", "패", "세이브", "홀드", "이닝", "피안타", "피홈런", "볼넷", "몸에맞는공",
             "삼진", "실점", "자책", "WHIP"]
 ROWS_PER_DOC = 50
+MAX_GAMES = 8  # per run; a backlog is worked off over several nights
 
 _last = [0.0]
+
+
+class Blocked(RuntimeError):
+    """The site refused us (403/429). Stop for today and try again tomorrow."""
 
 
 def log(*a):
@@ -66,7 +71,9 @@ def fetch(path):
                 return r.read().decode("utf-8", "replace")
         except (urllib.error.URLError, TimeoutError) as e:
             code = getattr(e, "code", None)
-            if code in (403, 404, 410) or attempt == 2:
+            if code in (403, 429):
+                raise Blocked(f"fetch failed {url}: {e}")
+            if code in (404, 410) or attempt == 2:
                 raise RuntimeError(f"fetch failed {url}: {e}")
             time.sleep(10 * (attempt + 1))
 
@@ -209,6 +216,8 @@ def build_game(row, doc_id, away, home):
     gw = parse_etc(box.get("etc"), "결승타")
     m = re.match(r"^([^(]+)\((.*)\)$", gw)
     gwrbi, gwnote = (m.group(1).strip(), m.group(2).strip()) if m else (gw, "")
+    if gwrbi in ("없음", "-"):
+        gwrbi, gwnote = "", ""
 
     homers, hrd = {"away": [], "home": []}, []
     a_names = {h["name"] for h in a_hit}
@@ -349,7 +358,7 @@ def standings_doc(year, data):
 
 # ---------- main ----------
 
-def update(data_path, year):
+def update(data_path, year, full=False):
     with open(data_path, encoding="utf-8") as f:
         data = json.load(f)
     games = data.get("games", {})
@@ -361,6 +370,7 @@ def update(data_path, year):
         return 0
     ids = doc_ids(rows)
     docs = {"games": {}, "season": {}, "league": {}}
+    blocked = ""
     for r in sorted(played, key=lambda r: (r["date"], r["gameId"])):
         if r["gameId"] not in ids:
             continue
@@ -368,7 +378,15 @@ def update(data_path, year):
         old = games.get(doc_id)
         if is_done(old):
             continue
-        doc = build_game(r, doc_id, away, home)
+        if len(docs["games"]) >= MAX_GAMES:
+            log(f"  하루 최대 {MAX_GAMES}경기까지만 — 나머지는 다음 실행에")
+            break
+        try:
+            doc = build_game(r, doc_id, away, home)
+        except Blocked as e:
+            blocked = str(e)
+            log("  사이트가 요청을 막음 — 오늘은 여기까지: " + blocked)
+            break
         if not doc:
             continue
         if old:  # keep what the diary owner wrote
@@ -379,10 +397,17 @@ def update(data_path, year):
                 doc["note"] = old["note"]
         docs["games"][doc_id] = doc
         log(f"  game {doc_id}: {doc['status']} {doc.get('awayScore', '')}:{doc.get('homeScore', '')}")
-    docs["season"] = season_docs(year, data)
-    st = standings_doc(year, data)
-    if st:
-        docs["league"]["standings"] = st
+    st = None
+    if (docs["games"] or full) and not blocked:
+        try:
+            st = standings_doc(year, data)
+            if st:
+                docs["league"]["standings"] = st
+            docs["season"] = season_docs(year, data)
+        except Blocked as e:
+            blocked = str(e)
+            log("  사이트가 요청을 막음 — 선수 기록은 다음 실행에: " + blocked)
+            docs["season"] = {}
     counts = apply_docs(data, docs)
     if not any(counts.values()):
         log("새 기록 없음")
@@ -399,10 +424,12 @@ def update(data_path, year):
             for k, d in docs["games"].items():
                 f.write(f"- {k}: {d['status']} {d.get('awayScore', '')}:{d.get('homeScore', '')} {d.get('note', '')}\n")
             f.write(f"- 선수 기록 문서 {len(docs['season'])}개, 순위 {'갱신' if st else '건너뜀'}\n")
+            if blocked:
+                f.write(f"- 사이트가 요청을 막아 일부는 다음 실행으로 미룸: {blocked}\n")
     return 0
 
 
-def check(data_path, year, report_path):
+def check(data_path, year, report_path, since="", limit=0):
     """Rebuild every 한화 game of `year` from the site and compare with data.json."""
     with open(data_path, encoding="utf-8") as f:
         data = json.load(f)
@@ -420,8 +447,10 @@ def check(data_path, year, report_path):
         return out
 
     for r in sorted(rows, key=lambda r: (r["date"], r["gameId"])):
-        if r.get("status") not in ("finished", "cancelled") or r["gameId"] not in ids:
+        if r.get("status") not in ("finished", "cancelled") or r["gameId"] not in ids or r["date"] < since:
             continue
+        if limit and ok + bad + missing >= limit:
+            break
         doc_id, away, home = ids[r["gameId"]]
         try:
             new = build_game(r, doc_id, away, home)
@@ -477,11 +506,14 @@ def main():
     ap.add_argument("--year", type=int, default=datetime.now(KST).year)
     ap.add_argument("--check", type=int)
     ap.add_argument("--report", default="check-report.md")
+    ap.add_argument("--full", action="store_true", help="refresh player records and standings even without new games")
+    ap.add_argument("--from", dest="since", default="", help="--check: start at this date (YYYY-MM-DD)")
+    ap.add_argument("--limit", type=int, default=0, help="--check: compare at most this many games")
     a = ap.parse_args()
     try:
         if a.check:
-            return check(a.data, a.check, a.report)
-        return update(a.data, a.year)
+            return check(a.data, a.check, a.report, a.since, a.limit)
+        return update(a.data, a.year, a.full)
     except (RuntimeError, ValueError) as e:
         log("오류: " + str(e))
         return 1

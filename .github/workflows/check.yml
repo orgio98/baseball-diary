@@ -16,11 +16,11 @@ jobs:
           python-version: "3.12"
       - run: pip install beautifulsoup4 lxml
       - name: Rebuild 2026 Hanwha games and compare
-        run: python3 tools/update.py --check 2026 --report probe/check-report.md 2>&1 | tee probe/check-log.txt
+        run: python3 tools/update.py --check 2026 --from 2026-05-02 --limit 40 --report probe/check-report.md 2>&1 | tee probe/check-log.txt
       - name: Try a normal update on a copy
         run: |
           cp data.json /tmp/data-copy.json
-          python3 tools/update.py --data /tmp/data-copy.json --year 2026 | tee probe/update-log.txt
+          python3 tools/update.py --data /tmp/data-copy.json --year 2026 --full 2>&1 | tee probe/update-log.txt
           python3 - <<'PY' >> probe/update-log.txt
           import json
           a=json.load(open('data.json',encoding='utf-8')); b=json.load(open('/tmp/data-copy.json',encoding='utf-8'))

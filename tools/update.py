@@ -423,7 +423,15 @@ def check(data_path, year, report_path):
         if r.get("status") not in ("finished", "cancelled") or r["gameId"] not in ids:
             continue
         doc_id, away, home = ids[r["gameId"]]
-        new = build_game(r, doc_id, away, home)
+        try:
+            new = build_game(r, doc_id, away, home)
+        except Exception as e:  # report and keep going
+            bad += 1
+            report.append(f"## {doc_id}\n- ERROR {type(e).__name__}: {e}")
+            log(f"  ! {doc_id}: {type(e).__name__}: {e}")
+            if isinstance(e, RuntimeError) and "fetch failed" in str(e):
+                break
+            continue
         old = data["games"].get(doc_id)
         if not old:
             missing += 1

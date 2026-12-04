@@ -10,13 +10,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: pip install beautifulsoup4 lxml
       - name: Rebuild 2026 Hanwha games and compare
-        run: python3 tools/update.py --check 2026 --report probe/check-report.md
+        run: python3 tools/update.py --check 2026 --report probe/check-report.md 2>&1 | tee probe/check-log.txt
       - name: Try a normal update on a copy
         run: |
           cp data.json /tmp/data-copy.json

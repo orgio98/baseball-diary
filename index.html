@@ -35,6 +35,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .wrap{max-width:1040px;margin:0 auto;padding:16px 16px 56px;display:flex;flex-direction:column;gap:16px}
+.credit{font-size:12px;color:var(--muted);text-align:center}
+.credit a{color:inherit}
 header.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
 .brand{font-family:var(--display);font-size:28px;line-height:1;margin:0;letter-spacing:.5px}
 .brand small{font-family:var(--body);font-size:12px;color:var(--muted);margin-left:8px;letter-spacing:0}
@@ -227,6 +229,7 @@ dialog h2{font-family:var(--display);font-weight:400;font-size:22px;margin:0}
   </header>
   <div class="teams" id="teams" role="group" aria-label="팀 선택"></div>
   <main id="main"><div class="panel empty">불러오는 중…</div></main>
+  <footer class="credit">경기·선수 기록 출처: <a href="https://www.yagoonara.com" target="_blank" rel="noopener">야구나라(yagoonara.com)</a></footer>
 </div>
 
 <dialog id="gameDlg">

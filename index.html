@@ -299,6 +299,20 @@ dialog h2{font-family:var(--display);font-weight:400;font-size:22px;margin:0}
     <div id="playerBody"></div>
   </div>
 </dialog>
+<dialog id="connDlg">
+  <form id="connForm">
+    <h2>경기 데이터 연결</h2>
+    <p class="pnote">자동으로 모은 경기 기록은 비공개 저장소에 있습니다. 이 기기에서 한 번만 연결해 두면, 열 때마다 새 경기를 받아 이 브라우저에 합칩니다. 토큰은 이 브라우저에만 저장됩니다.</p>
+    <label class="f">데이터 저장소<input type="text" id="c-repo" placeholder="orgio98/baseball-diary-data" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <label class="f">GitHub 토큰 (해당 저장소 Contents 읽기 권한만)<input type="password" id="c-token" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <div class="err" id="c-err" role="alert"></div>
+    <div class="dfoot">
+      <button type="button" class="btn" data-act="conn-clear">연결 해제</button>
+      <button type="button" class="btn" data-act="close-dlg">닫기</button>
+      <button type="submit" class="btn primary">연결</button>
+    </div>
+  </form>
+</dialog>
 <div id="toast" role="status"></div>
 <input type="file" id="importFile" accept=".json,application/json" hidden>
 
@@ -343,6 +357,8 @@ const tn=c=>T[c]?T[c].n:(c||'?');
 const dot=c=>'<i class="dot" style="background:'+(T[c]?T[c].col:'transparent')+'"></i>';
 const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+// 경기 데이터 비공개 저장소 연결 (아래 fetchSeed 참고)
+const CONN_KEY='bd-data-conn-v1',DEFAULT_DATA_REPO='orgio98/baseball-diary-data';
 
 const S={posG:{},_pos:null,pv:{kind:'bat',sort:null,dir:-1,q:'',year:null,qual:true},seasonY:{},db:null,canWrite:true,games:new Map(),stand:null,loaded:{g:false,s:false},failed:false,
   team:lsGet('bd-team')||'',cursor:lsGet('bd-cursor')||'',drafts:{},pendingDel:null,editId:null};
@@ -420,7 +436,7 @@ function renderHome(){
   }
   h+='</section><div style="display:flex;flex-direction:column;gap:16px;min-width:0">';
   const mine=teamGames().filter(g=>g.status!=='canceled'),att=mine.filter(g=>g.attended),cmt=mine.filter(g=>g.comment);
-  h+='<section class="panel"><div class="phead"><h2>내 다이어리</h2><span class="sub">'+(S.team?esc(T[S.team].f):'전체 팀')+'</span>'+'<span class="sp bkbar"><button class="btn small" data-act="backup">백업 내보내기</button><button class="btn small" data-act="import">가져오기</button></span>'+'</div><div class="stats">'+
+  h+='<section class="panel"><div class="phead"><h2>내 다이어리</h2><span class="sub">'+(S.team?esc(T[S.team].f):'전체 팀')+'</span>'+'<span class="sp bkbar"><button class="btn small" data-act="backup">백업 내보내기</button><button class="btn small" data-act="import">가져오기</button><button class="btn small" data-act="conn">'+(dataConn().token?'데이터 연결됨':'데이터 연결')+'</button></span>'+'</div><div class="stats">'+
     '<div class="stat"><b>'+mine.length+'</b><span>기록한 경기</span></div>'+
     '<button type="button" class="stat statb" data-act="mylist" data-k="cmt"><b>'+cmt.length+'</b><span>코멘트 ›</span></button>'+
     '<button type="button" class="stat statb" data-act="mylist" data-k="att"><b>'+att.length+'</b><span>직관 ›</span></button>';
@@ -825,6 +841,8 @@ document.addEventListener('click',async e=>{
   else if(act==='mylist')openMyList(el.dataset.k);
   else if(act==='backup')exportBackup();
   else if(act==='import')$('importFile').click();
+  else if(act==='conn')openConn();
+  else if(act==='conn-clear'){lsDel(CONN_KEY);$('connDlg').close();toast('데이터 연결을 해제했습니다.');render()}
   else if(act==='pqual'){S.pv.qual=!S.pv.qual;render()}
   else if(act==='pkind'){S.pv.kind=el.dataset.k;S.pv.sort=null;render()}
   else if(act==='psort'){const i=+el.dataset.i;if(S.pv.sort===i)S.pv.dir=-S.pv.dir;else{S.pv.sort=i;S.pv.dir=-1}render()}
@@ -903,6 +921,46 @@ function fromBackup(j){
   return {games:obj(j.games),season:obj(j.season),league:obj(j.league),meta:m};
 }
 const seedVer=j=>String(j&&(j.updatedAt||j.exportedAt)||'');
+/* ---------- 경기 데이터: 비공개 저장소에서 받기 ----------
+   수집 데이터는 공개 저장소에 두지 않고 비공개 저장소(기본 orgio98/baseball-diary-data)에 둔다.
+   이 기기에 저장한 GitHub 토큰으로 data.json을 받아 브라우저 기록에 합친다. */
+function lsDel(k){try{localStorage.removeItem(k)}catch(e){}}
+function dataConn(){
+  try{const v=JSON.parse(localStorage.getItem(CONN_KEY)||'null');if(v&&typeof v==='object')return{repo:String(v.repo||DEFAULT_DATA_REPO),token:String(v.token||'')}}catch(e){}
+  return{repo:DEFAULT_DATA_REPO,token:''};
+}
+async function fetchSeed(){
+  const c=dataConn();
+  if(!c.token){
+    // 연결 전: 예전처럼 같은 사이트의 data.json이 있으면 쓴다 (없으면 조용히 넘어감)
+    try{const r=await fetch('data.json',{cache:'no-store'});if(r.ok)return await r.json()}catch(e){}
+    return null;
+  }
+  const r=await fetch('https://api.github.com/repos/'+c.repo.split('/').map(encodeURIComponent).join('/')+'/contents/data.json',
+    {cache:'no-store',headers:{Authorization:'Bearer '+c.token,Accept:'application/vnd.github.raw+json','X-GitHub-Api-Version':'2022-11-28'}});
+  if(r.status===401)throw new Error('데이터 연결 토큰이 만료됐거나 틀렸습니다. 내 다이어리 → 데이터 연결에서 다시 입력하세요.');
+  if(r.status===403||r.status===404)throw new Error('데이터 저장소에 접근할 수 없습니다. 저장소 이름과 토큰 권한을 확인하세요.');
+  if(!r.ok)throw new Error('경기 데이터를 받지 못했습니다 ('+r.status+').');
+  return await r.json();
+}
+function openConn(){
+  const c=dataConn();$('c-repo').value=c.repo;$('c-token').value='';$('c-token').placeholder=c.token?'저장됨 (바꾸려면 새로 입력)':'github_pat_…';$('c-err').textContent='';
+  $('connDlg').showModal();
+}
+$('connForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const old=dataConn(),repo=$('c-repo').value.trim()||DEFAULT_DATA_REPO,token=$('c-token').value.trim()||old.token;
+  if(!/^[\w.-]+\/[\w.-]+$/.test(repo)){$('c-err').textContent='저장소는 "아이디/저장소이름" 형식으로 입력하세요.';return}
+  if(!token){$('c-err').textContent='토큰을 입력하세요.';return}
+  try{localStorage.setItem(CONN_KEY,JSON.stringify({repo,token}))}catch(err){$('c-err').textContent='이 브라우저에 저장하지 못했습니다.';return}
+  $('c-err').textContent='확인하는 중…';
+  try{
+    const j=await fetchSeed(),seed=j&&fromBackup(j);
+    if(!seed)throw new Error('data.json 형식이 올바르지 않습니다.');
+    const res=mergeSeed(Store.d,seed);Store.d.meta.seed=seedVer(j);persist();
+    $('connDlg').close();toast('연결했습니다. 추가 '+res.added+' · 갱신 '+res.updated);render();
+  }catch(err){$('c-err').textContent=err.message||'연결하지 못했습니다.'}
+});
 /* data.json의 새 기록을 이 브라우저 기록에 합친다. 직접 쓴 코멘트·직관, 직접 수정·삭제한 경기는 그대로 둔다. */
 function mergeSeed(cur,seed){
   const m=cur.meta;let added=0,updated=0;
@@ -942,7 +1000,7 @@ $('importFile').addEventListener('change',async e=>{
 (async()=>{
   let d=null,seed=null,ver='';
   try{const raw=localStorage.getItem(LS_KEY);if(raw)d=fromBackup(JSON.parse(raw))}catch(e){d=null}
-  try{const r=await fetch('data.json',{cache:'no-store'});if(r.ok){const j=await r.json();seed=fromBackup(j);ver=seedVer(j)}}catch(e){seed=null}
+  try{const j=await fetchSeed();if(j){seed=fromBackup(j);ver=seedVer(j)}}catch(e){seed=null;setTimeout(()=>toast(e.message||'경기 데이터를 받지 못했습니다.'),600)}
   if(!d){
     if(seed){Store.d=seed;Store.d.meta=newMeta();Store.d.meta.seed=ver;saveStore()}
   }else{

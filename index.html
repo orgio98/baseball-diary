@@ -172,6 +172,17 @@ dialog h2{font-family:var(--display);font-weight:400;font-size:22px;margin:0}
 .f.wide{grid-column:1 / -1}
 .dfoot{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 .err{color:var(--loss);font-size:13px;min-height:1em}
+.ocr{border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--soft)}
+.ocr summary{cursor:pointer;font-weight:600;font-size:14px;padding:2px 0}
+.ocr[open] summary{margin-bottom:6px}
+.ocrrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}
+.ocrrow input[type=file]{flex:1 1 220px;font-size:13px}
+.ocrkey{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
+.ocrkey .wide{grid-column:1 / -1}
+.ocrkey[hidden]{display:none}
+.ocrmsg{font-size:13px;margin-top:6px;white-space:pre-line;overflow-wrap:anywhere}
+.ocrmsg.bad{color:var(--loss)}
+.ocrmsg.ok{color:var(--accent)}
 .sgrid{display:grid;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,1fr));gap:6px 8px;align-items:center;font-size:14px}
 .sgrid .h{font-size:12px;color:var(--muted)}
 #toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100% - 32px)}
@@ -243,6 +254,23 @@ dialog h2{font-family:var(--display);font-weight:400;font-size:22px;margin:0}
 <dialog id="gameDlg">
   <form id="gameForm">
     <h2 id="gameDlgTitle">경기 추가</h2>
+    <details class="ocr" id="ocrBox">
+      <summary>기록 사진으로 채우기</summary>
+      <p class="pnote">스코어보드, 양 팀 타자·투수 기록이 보이는 캡처를 여러 장 한꺼번에 골라도 됩니다. AI가 읽은 값을 아래 칸에 채우기만 하고, 저장은 확인한 뒤 직접 누릅니다.</p>
+      <div class="ocrrow">
+        <input type="file" id="ocr-files" accept="image/*" multiple>
+        <button type="button" class="btn small primary" data-ocr="run">사진 읽기</button>
+        <button type="button" class="btn small" data-ocr="settings">AI 설정</button>
+      </div>
+      <div class="ocrkey" id="ocr-keybox" hidden>
+        <label class="f">AI 서비스<select id="ocr-prov"><option value="gemini">Google Gemini</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic Claude</option></select></label>
+        <label class="f">모델 (비우면 자동 선택)<input type="text" id="ocr-model" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label class="f wide">API 키<input type="password" id="ocr-key" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <p class="pnote wide" id="ocr-help"></p>
+        <div class="wide" style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn small primary" data-ocr="save">설정 저장</button><button type="button" class="btn small" data-ocr="forget">키 지우기</button></div>
+      </div>
+      <div class="ocrmsg" id="ocr-msg" role="status"></div>
+    </details>
     <div class="fgrid">
       <label class="f">날짜<input type="date" id="g-date" required></label>
       <label class="f">시작 시각<input type="time" id="g-time"></label>
@@ -778,6 +806,7 @@ function openGame(id){
   const bb0=g&&g.bbs||{};$('g-bta').value=batOut(bx.away&&bx.away.bat,hr.away,bb0.away);$('g-pta').value=pitOut(bx.away&&bx.away.pit);
   $('g-bth').value=batOut(bx.home&&bx.home.bat,hr.home,bb0.home);$('g-pth').value=pitOut(bx.home&&bx.home.pit);
   $('g-comment').value=g?(S.drafts[id]!=null?S.drafts[id]:(g.comment||'')):'';$('g-att').checked=!!(g&&g.attended);
+  $('ocr-msg').textContent='';$('ocr-msg').className='ocrmsg';$('ocr-files').value='';$('ocr-keybox').hidden=true;
   $('gameDlg').showModal();
 }
 async function submitGame(e){
@@ -969,6 +998,173 @@ $('connForm').addEventListener('submit',async e=>{
     $('connDlg').close();toast('연결했습니다. 추가 '+res.added+' · 갱신 '+res.updated);render();
   }catch(err){$('c-err').textContent=err.message||'연결하지 못했습니다.'}
 });
+/* ---------- 기록 사진으로 채우기 ----------
+   자동 수집이 막혔을 때 대비용. 이 기기에 저장한 AI 서비스 키로 캡처를 읽어 경기 입력 칸을 채운다 (저장은 직접). */
+const AI_KEY='bd-ai-v1';
+const AI_PROV={
+  gemini:{help:'Google AI Studio(aistudio.google.com)에서 API 키를 만들 수 있습니다. 무료 사용량이 있지만 조건은 Google 정책을 따릅니다.'},
+  openai:{help:'OpenAI 플랫폼(platform.openai.com)의 API keys에서 만듭니다. 사용량만큼 요금이 듭니다.'},
+  anthropic:{help:'Anthropic Console(console.anthropic.com)의 API Keys에서 만듭니다. 사용량만큼 요금이 듭니다.'}
+};
+function aiConf(){try{const v=JSON.parse(localStorage.getItem(AI_KEY)||'null');if(v&&AI_PROV[v.prov])return{prov:v.prov,key:String(v.key||''),model:String(v.model||'')}}catch(e){}return{prov:'gemini',key:'',model:''}}
+function aiSave(c){try{localStorage.setItem(AI_KEY,JSON.stringify(c));return true}catch(e){return false}}
+function ocrMsg(t,cls){const m=$('ocr-msg');m.textContent=t;m.className='ocrmsg'+(cls?' '+cls:'')}
+function ocrShowSettings(show){
+  const c=aiConf(),box=$('ocr-keybox');box.hidden=!show;if(!show)return;
+  $('ocr-prov').value=c.prov;$('ocr-model').value=c.model;$('ocr-key').value='';
+  $('ocr-key').placeholder=c.key?'저장됨 (바꾸려면 새로 입력)':'API 키';$('ocr-help').textContent=AI_PROV[c.prov].help+' 키는 이 브라우저에만 저장되고, 사진은 고른 AI 서비스로 보내집니다.';
+}
+$('ocr-prov').addEventListener('change',e=>{$('ocr-help').textContent=AI_PROV[e.target.value].help+' 키는 이 브라우저에만 저장되고, 사진은 고른 AI 서비스로 보내집니다.';$('ocr-model').value=''});
+$('ocrBox').addEventListener('click',async e=>{
+  const b=e.target.closest('[data-ocr]');if(!b)return;
+  const act=b.dataset.ocr;
+  if(act==='settings')ocrShowSettings($('ocr-keybox').hidden);
+  else if(act==='save'){
+    const old=aiConf(),prov=$('ocr-prov').value,key=$('ocr-key').value.trim()||(prov===old.prov?old.key:'');
+    if(!key){ocrMsg('API 키를 입력하세요.','bad');return}
+    if(!aiSave({prov,key,model:$('ocr-model').value.trim()})){ocrMsg('이 브라우저에 저장하지 못했습니다.','bad');return}
+    ocrShowSettings(false);ocrMsg('AI 설정을 저장했습니다.','ok');
+  }
+  else if(act==='forget'){lsDel(AI_KEY);ocrShowSettings(true);ocrMsg('API 키를 지웠습니다.')}
+  else if(act==='run'){
+    const files=[...($('ocr-files').files||[])];
+    if(!files.length){ocrMsg('기록 사진을 먼저 고르세요.','bad');return}
+    const c=aiConf();if(!c.key){ocrShowSettings(true);ocrMsg('AI 서비스와 API 키를 먼저 저장하세요.','bad');return}
+    b.disabled=true;ocrMsg('사진 '+files.length+'장을 읽는 중… (보통 10~40초)');
+    try{
+      const imgs=await Promise.all(files.slice(0,8).map(imgToJpeg));
+      const j=await aiRead(c,imgs);
+      const n=ocrFill(j);const probs=ocrCheck();
+      ocrMsg('채운 칸 '+n+'개. 저장하기 전에 확인하세요.'+(probs.length?'\n확인 필요: '+probs.join(' / '):'\n합계 검산: 이상 없음')+(j.uncertain?'\nAI 메모: '+j.uncertain:''),probs.length?'bad':'ok');
+    }catch(err){ocrMsg(err.message||'사진을 읽지 못했습니다.','bad')}
+    finally{b.disabled=false}
+  }
+});
+function imgToJpeg(file){
+  return new Promise((res,rej)=>{
+    const url=URL.createObjectURL(file),im=new Image();
+    im.onload=()=>{
+      const max=2400,s=Math.min(1,max/Math.max(im.naturalWidth,im.naturalHeight)),w=Math.round(im.naturalWidth*s),h=Math.round(im.naturalHeight*s);
+      const cv=document.createElement('canvas');cv.width=w;cv.height=h;const ctx=cv.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);ctx.drawImage(im,0,0,w,h);
+      URL.revokeObjectURL(url);res(cv.toDataURL('image/jpeg',0.92).split(',')[1]);
+    };
+    im.onerror=()=>{URL.revokeObjectURL(url);rej(new Error(file.name+': 이미지를 열지 못했습니다.'))};
+    im.src=url;
+  });
+}
+function ocrPrompt(){
+  return 'You read Korean KBO baseball box-score screenshots (Naver/KBO/야구나라 style). All images are parts of ONE game; combine them.\n'+
+  'Return ONLY a JSON object, no prose, with this shape. Use null (or []) for anything not visible. Never guess numbers or names.\n'+
+  '{"date":"YYYY-MM-DD"|null,"time":"HH:MM"|null,"stadium":"구장 짧은 이름 e.g. 대전, 잠실, 수원, 대구, 광주, 문학, 사직, 창원, 고척"|null,'+
+  '"status":"final"|"canceled"|null,"cancelReason":string|null,"away":TEAM|null,"home":TEAM|null,"awayScore":int|null,"homeScore":int|null,'+
+  '"innings":{"away":[int...],"home":[int or "x" for an unplayed bottom half...]},'+
+  '"hits":{"away":int|null,"home":int|null},"errors":{"away":int|null,"home":int|null},"walks":{"away":int|null,"home":int|null},"attendance":int|null,'+
+  '"decision":{"w":"승리투수","l":"패전투수","s":"세이브","h":["홀드 투수"...]},"gwrbi":"결승타 선수","gwrbiNote":"결승타 상황 e.g. 1회 무사 1,2루서 우중간 2루타",'+
+  '"lineup":{"away":["1 중견 이름",...],"home":[...]},'+
+  '"batting":{"away":[{"name":"","ab":int,"h":int,"hr":int,"rbi":int,"r":int,"bb":int}],"home":[...]},'+
+  '"pitching":{"away":[{"name":"","ip":"5 1/3","h":int,"r":int,"er":int,"so":int,"bb":int}],"home":[...]},'+
+  '"uncertain":"짧은 한국어 메모: 안 보였거나 애매했던 것"}\n'+
+  'TEAM is one code: KT=KT, 삼성=SS, KIA=HT, LG=LG, 두산=OB, SSG=SK, 롯데=LT, NC=NC, 한화=HH, 키움=WO. "A vs B" in a header usually means A away, B home; the line score lists the away team first.\n'+
+  'lineup: the 9 starters in batting order, "타순 수비 이름" with the first position shown (중견, 좌익, 우익, 1루, 2루, 3루, 유격, 포수, 지명).\n'+
+  'batting: every batter in table order including substitutes; r = 득점, bb = 볼넷 plus 사구 if shown. pitching in order of appearance; ip like "6", "2/3", "1 1/3"; bb = 볼넷(4사구).\n'+
+  'Only the visible team names, decisions and records matter; ignore ads and UI text.';
+}
+function aiJson(t){
+  t=String(t||'').trim().replace(/^```(?:json)?\s*/i,'').replace(/```\s*$/,'');
+  const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0||b<a)throw new Error('AI 응답에서 기록을 찾지 못했습니다.');
+  return JSON.parse(t.slice(a,b+1));
+}
+async function aiErr(r,name){
+  let m='';try{const j=await r.json();m=(j.error&&(j.error.message||j.error.type))||''}catch(e){}
+  if(r.status===401||r.status===403)return new Error(name+' API 키가 틀렸거나 권한이 없습니다. AI 설정을 확인하세요.');
+  if(r.status===404)return new Error(name+' 모델을 찾지 못했습니다. AI 설정에서 모델 칸을 비우면 자동으로 고릅니다. '+m);
+  if(r.status===429)return new Error(name+' 사용량 한도에 걸렸습니다. 잠시 뒤 다시 하세요. '+m);
+  return new Error(name+' 요청 실패 ('+r.status+') '+m);
+}
+const newest=(ids,re,bad)=>ids.filter(x=>re.test(x)&&!bad.test(x)).sort((a,b)=>b.localeCompare(a,'en',{numeric:true}))[0];
+async function aiModel(c){
+  if(c.model)return c.model;
+  let m='';
+  if(c.prov==='gemini'){
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',{headers:{'x-goog-api-key':c.key}});if(!r.ok)throw await aiErr(r,'Gemini');
+    const ids=((await r.json()).models||[]).filter(x=>(x.supportedGenerationMethods||[]).includes('generateContent')).map(x=>x.name.replace(/^models\//,''));
+    m=newest(ids,/^gemini-[\d.]+-flash$/,/lite|image|tts|live|audio|exp/)||newest(ids,/^gemini-[\d.]+-flash/,/lite|image|tts|live|audio/)||newest(ids,/^gemini-[\d.]+-pro$/,/image|tts/);
+  }else if(c.prov==='openai'){
+    const r=await fetch('https://api.openai.com/v1/models',{headers:{Authorization:'Bearer '+c.key}});if(!r.ok)throw await aiErr(r,'OpenAI');
+    const ids=((await r.json()).data||[]).map(x=>x.id);
+    m=newest(ids,/^gpt-[\d.]+(-mini|-terra)?$/,/audio|realtime|image|search|transcribe|tts|codex|cyber|nano/)||newest(ids,/^gpt-/,/audio|realtime|image|search|transcribe|tts|codex|cyber|instruct/);
+  }else{
+    const r=await fetch('https://api.anthropic.com/v1/models?limit=100',{headers:{'x-api-key':c.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'}});if(!r.ok)throw await aiErr(r,'Claude');
+    const ids=((await r.json()).data||[]).map(x=>x.id);
+    m=ids.find(x=>/sonnet/.test(x))||ids[0];
+  }
+  if(!m)throw new Error('쓸 수 있는 모델을 찾지 못했습니다. AI 설정에 모델 이름을 직접 넣으세요.');
+  aiSave(Object.assign({},c,{model:m}));return m;
+}
+async function aiRead(c,imgs){
+  const model=await aiModel(c),prompt=ocrPrompt();let r,t;
+  if(c.prov==='gemini'){
+    r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':c.key},
+      body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}].concat(imgs.map(d=>({inline_data:{mime_type:'image/jpeg',data:d}})))}],generationConfig:{responseMimeType:'application/json',temperature:0}})});
+    if(!r.ok)throw await aiErr(r,'Gemini');
+    const j=await r.json();t=(((j.candidates||[])[0]||{}).content||{}).parts;t=(t||[]).map(p=>p.text||'').join('');
+  }else if(c.prov==='openai'){
+    r=await fetch('https://api.openai.com/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+c.key},
+      body:JSON.stringify({model,response_format:{type:'json_object'},messages:[{role:'user',content:[{type:'text',text:prompt}].concat(imgs.map(d=>({type:'image_url',image_url:{url:'data:image/jpeg;base64,'+d,detail:'high'}})))}]})});
+    if(!r.ok)throw await aiErr(r,'OpenAI');
+    const j=await r.json();t=((j.choices||[])[0]||{}).message;t=t&&t.content;
+  }else{
+    r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'Content-Type':'application/json','x-api-key':c.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+      body:JSON.stringify({model,max_tokens:8000,messages:[{role:'user',content:imgs.map(d=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:d}})).concat([{type:'text',text:prompt}])}]})});
+    if(!r.ok)throw await aiErr(r,'Claude');
+    const j=await r.json();t=(j.content||[]).filter(x=>x.type==='text').map(x=>x.text).join('');
+  }
+  return aiJson(t);
+}
+/* AI가 읽은 값을 경기 입력 칸에 넣는다. 값이 있는 칸만 바꾼다. 바꾼 칸 수를 돌려준다. */
+function ocrFill(j){
+  let n=0;const set=(id,v)=>{if(v==null||v===''||(Array.isArray(v)&&!v.length))return;$(id).value=v;n++};
+  const num=v=>v==null||v===''||isNaN(+v)?null:Math.max(0,Math.round(+v));
+  const side=(o,k)=>o&&typeof o==='object'?o[k]:null;
+  if(/^\d{4}-\d{2}-\d{2}$/.test(j.date||''))set('g-date',j.date);
+  if(/^\d{1,2}:\d{2}$/.test(j.time||''))set('g-time',j.time.padStart(5,'0'));
+  if(j.stadium){const st=String(j.stadium).trim(),pk=PARKS.find(p=>st===p.k||st===p.f||st.startsWith(p.k));set('g-stadium',pk?pk.k:st)}
+  if(j.status==='final'||j.status==='canceled')set('g-status',j.status);
+  set('g-cr',j.cancelReason);
+  const tc=x=>T[x]?x:(KT2C[String(x||'').trim()]||null);set('g-away',tc(j.away));set('g-home',tc(j.home));
+  set('g-as',num(j.awayScore));set('g-hs',num(j.homeScore));
+  const inn=a=>Array.isArray(a)&&a.length?a.map(x=>x==null||x==='x'||x==='X'||x==='-'?'x':String(num(x))).join(' '):null;
+  set('g-ia',inn(side(j.innings,'away')));set('g-ih',inn(side(j.innings,'home')));
+  set('g-ha',num(side(j.hits,'away')));set('g-hh',num(side(j.hits,'home')));
+  set('g-ea',num(side(j.errors,'away')));set('g-eh',num(side(j.errors,'home')));
+  set('g-ba',num(side(j.walks,'away')));set('g-bh',num(side(j.walks,'home')));
+  set('g-attn',num(j.attendance));
+  const d=j.decision||{};set('g-dw',d.w);set('g-dl',d.l);set('g-ds',d.s);if(Array.isArray(d.h))set('g-dh',d.h.filter(Boolean).join(', '));
+  set('g-gw',j.gwrbi);set('g-gwn',j.gwrbiNote);
+  const lu=a=>Array.isArray(a)?a.filter(Boolean).map(String).join('\n'):null;
+  set('g-la',lu(side(j.lineup,'away')));set('g-lh',lu(side(j.lineup,'home')));
+  const bat=a=>Array.isArray(a)&&a.length?a.filter(x=>x&&x.name).map(x=>[x.name,num(x.ab)??0,num(x.h)??0,num(x.hr)??0,num(x.rbi)??0,num(x.r)??0,num(x.bb)??0].join('|')).join('\n'):null;
+  const pit=a=>Array.isArray(a)&&a.length?a.filter(x=>x&&x.name).map(x=>[x.name,x.ip==null?'0':String(x.ip),num(x.h)??0,num(x.r)??0,num(x.er)??0,num(x.so)??0,num(x.bb)??0].join('|')).join('\n'):null;
+  set('g-bta',bat(side(j.batting,'away')));set('g-bth',bat(side(j.batting,'home')));
+  set('g-pta',pit(side(j.pitching,'away')));set('g-pth',pit(side(j.pitching,'home')));
+  return n;
+}
+/* 지금 입력 칸의 값으로 합계를 맞춰 본다 */
+function ocrCheck(){
+  const out=[],sum=a=>a.reduce((s,x)=>s+(typeof x==='number'?x:0),0),rows=id=>$(id).value.split('\n').map(x=>x.trim()).filter(Boolean).map(splitRow);
+  const sc={away:numOrNull($('g-as').value),home:numOrNull($('g-hs').value)},nm={away:'원정',home:'홈'};
+  [['away','g-ia','g-bta','g-pta','g-ba','home'],['home','g-ih','g-bth','g-pth','g-bh','away']].forEach(([k,ii,bi,pi,wi,o])=>{
+    const inn=parseInn($(ii).value),bat=rows(bi),pit=rows(pi),w=numOrNull($(wi).value);
+    if(inn.length&&sc[k]!=null&&sum(inn)!==sc[k])out.push(nm[k]+' 이닝 합 '+sum(inn)+' ≠ 점수 '+sc[k]);
+    if(bat.length&&sc[k]!=null){const r=bat.reduce((s,c)=>s+(+c[5]||0),0);if(r!==sc[k])out.push(nm[k]+' 타자 득점 합 '+r+' ≠ '+sc[k])}
+    if(bat.length&&w!=null){const b=bat.reduce((s,c)=>s+(+c[6]||0),0);if(b!==w)out.push(nm[k]+' 타자 사사구 합 '+b+' ≠ '+w)}
+    if(pit.length&&sc[o]!=null){const r=pit.reduce((s,c)=>s+(+c[3]||0),0);if(r!==sc[o])out.push(nm[k]+' 투수 실점 합 '+r+' ≠ 상대 점수 '+sc[o])}
+    if(!bat.length)out.push(nm[k]+' 타자 기록 없음');
+  });
+  if($('g-away').value===$('g-home').value)out.push('원정팀과 홈팀이 같음');
+  return out;
+}
+
 /* data.json의 새 기록을 이 브라우저 기록에 합친다. 직접 쓴 코멘트·직관, 직접 수정·삭제한 경기는 그대로 둔다. */
 function mergeSeed(cur,seed){
   const m=cur.meta;let added=0,updated=0;

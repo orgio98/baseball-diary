@@ -9,7 +9,7 @@ KBO 리그 관전 기록 페이지입니다. 팀 순위, 월별·주간·일별 
 | `index.html` | 페이지 전체 (HTML, CSS, JavaScript 한 파일) |
 
 경기·선수 기록(`data.json`)과 자동 수집 스크립트는 비공개 저장소 `orgio98/baseball-diary-data`에 있습니다.
-기록 출처: 야구나라(yagoonara.com). 개인 관전 기록용으로만 쓰며, 수집한 데이터는 공개하지 않습니다.
+기록 출처: 2026 시즌은 야구나라(yagoonara.com), 2027 시즌부터는 MyKBO Stats(mykbostats.com). 개인 관전 기록용으로만 쓰며, 수집한 데이터는 공개하지 않습니다.
 
 ## 경기 데이터 연결
 

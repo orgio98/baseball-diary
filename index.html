@@ -248,7 +248,7 @@ dialog h2{font-family:var(--display);font-weight:400;font-size:22px;margin:0}
   </header>
   <div class="teams" id="teams" role="group" aria-label="팀 선택"></div>
   <main id="main"><div class="panel empty">불러오는 중…</div></main>
-  <footer class="credit">경기·선수 기록 출처: <a href="https://www.yagoonara.com" target="_blank" rel="noopener">야구나라(yagoonara.com)</a></footer>
+  <footer class="credit">경기·선수 기록 출처: 2026 시즌 <a href="https://www.yagoonara.com" target="_blank" rel="noopener">야구나라(yagoonara.com)</a> · 2027 시즌부터 <a href="https://mykbostats.com" target="_blank" rel="noopener">MyKBO Stats(mykbostats.com)</a></footer>
 </div>
 
 <dialog id="gameDlg">
@@ -706,7 +706,7 @@ function teamGamesOf(y){
   ['bat','pit'].forEach(k=>(yy[k]||[]).forEach(r=>{const g=pnum(r.split('|')[4])||0;if(g>mx)mx=g}));
   const st={};((S.stand&&S.stand.rows)||[]).forEach(r=>{st[r.team]=(+r.w||0)+(+r.d||0)+(+r.l||0)});
   const latest=seasonYears()[0]===y;
-  Object.keys(KT2C).forEach(n=>{const t=st[KT2C[n]];o[n]=(latest&&t&&Math.abs(t-mx)<=15)?t:mx});
+  Object.keys(KT2C).forEach(n=>{const t=st[KT2C[n]];o[n]=(latest&&t&&(!mx||Math.abs(t-mx)<=15))?t:mx});
   return o;
 }
 function playersBody(){

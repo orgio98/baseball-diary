@@ -1033,9 +1033,9 @@ $('ocrBox').addEventListener('click',async e=>{
     b.disabled=true;ocrMsg('사진 '+files.length+'장을 읽는 중… (보통 10~40초)');
     try{
       const imgs=await Promise.all(files.slice(0,8).map(imgToJpeg));
-      const j=await aiRead(c,imgs);
+      const j=await aiRead(c,imgs,t=>ocrMsg(t));
       const n=ocrFill(j);const probs=ocrCheck();
-      ocrMsg('채운 칸 '+n+'개. 저장하기 전에 확인하세요.'+(probs.length?'\n확인 필요: '+probs.join(' / '):'\n합계 검산: 이상 없음')+(j.uncertain?'\nAI 메모: '+j.uncertain:''),probs.length?'bad':'ok');
+      ocrMsg('채운 칸 '+n+'개'+(j._model&&j._model!==aiConf().model?' ('+j._model+' 모델로 읽음)':'')+'. 저장하기 전에 확인하세요.'+(probs.length?'\n확인 필요: '+probs.join(' / '):'\n합계 검산: 이상 없음')+(j.uncertain?'\nAI 메모: '+j.uncertain:''),probs.length?'bad':'ok');
     }catch(err){ocrMsg(err.message||'사진을 읽지 못했습니다.','bad')}
     finally{b.disabled=false}
   }
@@ -1076,50 +1076,84 @@ function aiJson(t){
 }
 async function aiErr(r,name){
   let m='';try{const j=await r.json();m=(j.error&&(j.error.message||j.error.type))||''}catch(e){}
-  if(r.status===401||r.status===403)return new Error(name+' API 키가 틀렸거나 권한이 없습니다. AI 설정을 확인하세요.');
-  if(r.status===404)return new Error(name+' 모델을 찾지 못했습니다. AI 설정에서 모델 칸을 비우면 자동으로 고릅니다. '+m);
-  if(r.status===429)return new Error(name+' 사용량 한도에 걸렸습니다. 잠시 뒤 다시 하세요. '+m);
-  return new Error(name+' 요청 실패 ('+r.status+') '+m);
+  let e;
+  if(r.status===401||r.status===403)e=new Error(name+' API 키가 틀렸거나 권한이 없습니다. AI 설정을 확인하세요.');
+  else if(r.status===404)e=new Error(name+' 모델을 찾지 못했습니다. AI 설정에서 모델 칸을 비우면 자동으로 고릅니다. '+m);
+  else if(r.status===429){e=new Error(name+' 사용량 한도에 걸렸습니다. 잠시 뒤 다시 하세요. '+m);e.quota=true}
+  else if(r.status>=500||/high demand|overload|unavailable/i.test(m)){e=new Error(name+' 서버가 지금 붐빕니다. 잠시 뒤 다시 눌러 주세요.');e.busy=true}
+  else e=new Error(name+' 요청 실패 ('+r.status+') '+m);
+  e.status=r.status;return e;
 }
-const newest=(ids,re,bad)=>ids.filter(x=>re.test(x)&&!bad.test(x)).sort((a,b)=>b.localeCompare(a,'en',{numeric:true}))[0];
-async function aiModel(c){
-  if(c.model)return c.model;
-  let m='';
+const PROV_NAME={gemini:'Gemini',openai:'OpenAI',anthropic:'Claude'};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const byNewest=(ids,re,bad)=>ids.filter(x=>re.test(x)&&!bad.test(x)).sort((a,b)=>b.localeCompare(a,'en',{numeric:true}));
+const _aiList={};
+/* 이 키로 쓸 수 있는 모델을 쓰고 싶은 순서대로 */
+async function aiModels(c){
+  const ck=c.prov+':'+c.key.slice(-6);if(_aiList[ck])return _aiList[ck];
+  let ids=[],out=[];
   if(c.prov==='gemini'){
     const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',{headers:{'x-goog-api-key':c.key}});if(!r.ok)throw await aiErr(r,'Gemini');
-    const ids=((await r.json()).models||[]).filter(x=>(x.supportedGenerationMethods||[]).includes('generateContent')).map(x=>x.name.replace(/^models\//,''));
-    m=newest(ids,/^gemini-[\d.]+-flash$/,/lite|image|tts|live|audio|exp/)||newest(ids,/^gemini-[\d.]+-flash/,/lite|image|tts|live|audio/)||newest(ids,/^gemini-[\d.]+-pro$/,/image|tts/);
+    ids=((await r.json()).models||[]).filter(x=>(x.supportedGenerationMethods||[]).includes('generateContent')).map(x=>x.name.replace(/^models\//,''));
+    const bad=/image|tts|live|audio|embed|think/;
+    out=byNewest(ids,/^gemini-[\d.]+-flash$/,bad).concat(byNewest(ids,/^gemini-[\d.]+-flash-lite$/,bad),byNewest(ids,/^gemini-[\d.]+-pro$/,bad),byNewest(ids,/^gemini-.*flash/,bad));
   }else if(c.prov==='openai'){
     const r=await fetch('https://api.openai.com/v1/models',{headers:{Authorization:'Bearer '+c.key}});if(!r.ok)throw await aiErr(r,'OpenAI');
-    const ids=((await r.json()).data||[]).map(x=>x.id);
-    m=newest(ids,/^gpt-[\d.]+(-mini|-terra)?$/,/audio|realtime|image|search|transcribe|tts|codex|cyber|nano/)||newest(ids,/^gpt-/,/audio|realtime|image|search|transcribe|tts|codex|cyber|instruct/);
+    ids=((await r.json()).data||[]).map(x=>x.id);
+    const bad=/audio|realtime|image|search|transcribe|tts|codex|cyber|instruct|nano|\d{4}-\d{2}-\d{2}/;
+    out=byNewest(ids,/^gpt-[\d.]+(-mini|-terra|-luna)?$/,bad).concat(byNewest(ids,/^gpt-/,bad));
   }else{
     const r=await fetch('https://api.anthropic.com/v1/models?limit=100',{headers:{'x-api-key':c.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'}});if(!r.ok)throw await aiErr(r,'Claude');
-    const ids=((await r.json()).data||[]).map(x=>x.id);
-    m=ids.find(x=>/sonnet/.test(x))||ids[0];
+    ids=((await r.json()).data||[]).map(x=>x.id);
+    out=ids.filter(x=>/sonnet/.test(x)).concat(ids.filter(x=>/haiku/.test(x)),ids);
   }
-  if(!m)throw new Error('쓸 수 있는 모델을 찾지 못했습니다. AI 설정에 모델 이름을 직접 넣으세요.');
-  aiSave(Object.assign({},c,{model:m}));return m;
+  out=[...new Set(out)];
+  if(!out.length)throw new Error('쓸 수 있는 모델을 찾지 못했습니다. AI 설정에 모델 이름을 직접 넣으세요.');
+  return _aiList[ck]=out;
 }
-async function aiRead(c,imgs){
-  const model=await aiModel(c),prompt=ocrPrompt();let r,t;
+async function aiModel(c){
+  if(c.model)return c.model;
+  const m=(await aiModels(c))[0];aiSave(Object.assign({},c,{model:m}));return m;
+}
+async function aiCall(c,model,imgs){
+  const prompt=ocrPrompt();let r;
   if(c.prov==='gemini'){
     r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':c.key},
       body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}].concat(imgs.map(d=>({inline_data:{mime_type:'image/jpeg',data:d}})))}],generationConfig:{responseMimeType:'application/json',temperature:0}})});
     if(!r.ok)throw await aiErr(r,'Gemini');
-    const j=await r.json();t=(((j.candidates||[])[0]||{}).content||{}).parts;t=(t||[]).map(p=>p.text||'').join('');
-  }else if(c.prov==='openai'){
+    const j=await r.json(),parts=(((j.candidates||[])[0]||{}).content||{}).parts;return (parts||[]).map(p=>p.text||'').join('');
+  }
+  if(c.prov==='openai'){
     r=await fetch('https://api.openai.com/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+c.key},
       body:JSON.stringify({model,response_format:{type:'json_object'},messages:[{role:'user',content:[{type:'text',text:prompt}].concat(imgs.map(d=>({type:'image_url',image_url:{url:'data:image/jpeg;base64,'+d,detail:'high'}})))}]})});
     if(!r.ok)throw await aiErr(r,'OpenAI');
-    const j=await r.json();t=((j.choices||[])[0]||{}).message;t=t&&t.content;
-  }else{
-    r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'Content-Type':'application/json','x-api-key':c.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-      body:JSON.stringify({model,max_tokens:8000,messages:[{role:'user',content:imgs.map(d=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:d}})).concat([{type:'text',text:prompt}])}]})});
-    if(!r.ok)throw await aiErr(r,'Claude');
-    const j=await r.json();t=(j.content||[]).filter(x=>x.type==='text').map(x=>x.text).join('');
+    const j=await r.json(),msg=((j.choices||[])[0]||{}).message;return msg&&msg.content;
   }
-  return aiJson(t);
+  r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'Content-Type':'application/json','x-api-key':c.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+    body:JSON.stringify({model,max_tokens:8000,messages:[{role:'user',content:imgs.map(d=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:d}})).concat([{type:'text',text:prompt}])}]})});
+  if(!r.ok)throw await aiErr(r,'Claude');
+  const j=await r.json();return (j.content||[]).filter(x=>x.type==='text').map(x=>x.text).join('');
+}
+/* 서버가 붐비면 같은 모델로 한 번 더, 그래도 안 되면 다른 모델로 넘어간다 (최대 4개) */
+async function aiRead(c,imgs,status){
+  status=status||(()=>{});
+  const primary=await aiModel(c),name=PROV_NAME[c.prov];
+  let list=[primary],last=null;
+  for(let i=0;i<list.length&&i<4;i++){
+    const m=list[i];
+    for(let attempt=0;attempt<2;attempt++){
+      try{const j=aiJson(await aiCall(c,m,imgs));j._model=m;return j}
+      catch(e){
+        last=e;if(!e.busy)break;
+        if(attempt===0){status(name+' 서버가 붐벼서 4초 뒤 다시 시도하는 중… ('+m+')');await sleep(4000)}
+      }
+    }
+    if(!(last.busy||last.quota))throw last;
+    if(list.length===1){try{list=list.concat((await aiModels(c)).filter(x=>x!==primary))}catch(e){}}
+    if(i+1<list.length&&i+1<4)status(m+' 모델이 안 돼서 '+list[i+1]+' 모델로 다시 시도하는 중…');
+  }
+  if(last&&last.busy)last.message=name+' 서버가 지금 붐벼서 다른 모델로도 읽지 못했습니다. 몇 분 뒤 다시 눌러 주세요.';
+  throw last;
 }
 /* AI가 읽은 값을 경기 입력 칸에 넣는다. 값이 있는 칸만 바꾼다. 바꾼 칸 수를 돌려준다. */
 function ocrFill(j){

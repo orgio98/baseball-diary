@@ -112,8 +112,13 @@ table{border-collapse:collapse;width:100%}
 .mini{font-size:12px;display:flex;flex-wrap:wrap;align-items:center;gap:3px;overflow-wrap:anywhere}
 .mini .sc{font-family:var(--mono)}
 .memo{width:6px;height:6px;border-radius:50%;background:var(--accent);display:inline-block}
-.daytitle{font-weight:600;padding:10px 4px 2px;font-size:14px}
-.daytitle span{color:var(--muted);font-weight:400}
+.daytitle{display:flex;align-items:baseline;gap:8px;font-weight:600;font-size:14px;margin-top:14px;padding:6px 10px;background:var(--soft);border-left:3px solid var(--accent);border-radius:6px}
+.daytitle:first-child{margin-top:0}
+.daytitle span{color:var(--muted);font-weight:400;font-size:13px}
+.daytitle.sat b{color:var(--win)}.daytitle.sun b{color:var(--loss)}
+.daytitle.none{background:none;border-left-color:var(--line);color:var(--muted);font-weight:400;padding-block:3px}
+.daytitle+.rows{padding-left:6px}
+.daytitle+.rows .grow{grid-template-columns:52px minmax(0,1fr) auto}
 .card{display:flex;flex-direction:column;gap:14px}
 .chead{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
 .chead .title{font-family:var(--display);font-size:20px}
@@ -224,6 +229,7 @@ dialog h2{font-family:var(--display);font-weight:400;font-size:22px;margin:0}
   nav.tabs{margin-left:0;width:100%}
   nav.tabs a{flex:1;text-align:center;padding:6px 8px}
   .grow{grid-template-columns:minmax(0,1fr) auto}
+  .daytitle+.rows .grow{grid-template-columns:minmax(0,1fr) auto}
   .grow .when{grid-column:1 / -1}
   .meta{grid-column:1 / -1}
   .cell{min-height:58px;padding:4px 3px}
@@ -514,8 +520,17 @@ function renderMonth(){
     }
     h+='</button>';
   }
-  h+='</div></section><section class="panel"><div class="phead"><h2>이달의 경기</h2></div>'+(list.length?'<div class="rows">'+list.map(g=>gameRow(g)).join('')+'</div>':'<div class="empty">이 달에 기록된 경기가 없습니다.</div>')+'</section>';
+  h+='</div></section><section class="panel"><div class="phead"><h2>이달의 경기</h2></div>'+(list.length?'<div>'+groupedRows(list)+'</div>':'<div class="empty">이 달에 기록된 경기가 없습니다.</div>')+'</section>';
   return h;
+}
+function dayTitle(d,n){
+  const w=d.getDay();
+  return '<div class="daytitle'+(n?'':' none')+(w===6?' sat':w===0?' sun':'')+'"><b>'+(d.getMonth()+1)+'월 '+d.getDate()+'일 ('+DOW[w]+')</b><span>'+(n?n+'경기':'경기 없음')+'</span></div>';
+}
+/* 날짜별로 묶은 경기 목록: 날짜는 제목에 한 번, 줄에는 시각만 */
+function groupedRows(list){
+  const by={};list.forEach(g=>(by[g.date]=by[g.date]||[]).push(g));
+  return Object.keys(by).sort().map(k=>dayTitle(parse(k),by[k].length)+'<div class="rows">'+by[k].map(g=>gameRow(g,false,true)).join('')+'</div>').join('');
 }
 function renderWeek(){
   const c=parse(S.cursor),start=addDays(c,-c.getDay()),end=addDays(start,6);
@@ -523,7 +538,7 @@ function renderWeek(){
   let h=toolbar((start.getMonth()+1)+'월 '+start.getDate()+'일 – '+(end.getMonth()+1)+'월 '+end.getDate()+'일')+'<section class="panel"><div class="phead"><h2>주간 기록</h2>'+periodSummary(list)+'</div>';
   for(let i=0;i<7;i++){
     const d=addDays(start,i),k=ymd(d),gs=list.filter(g=>g.date===k);
-    h+='<div class="daytitle">'+(d.getMonth()+1)+'월 '+d.getDate()+'일 ('+DOW[d.getDay()]+') <span>'+(gs.length?gs.length+'경기':'경기 없음')+'</span></div>';
+    h+=dayTitle(d,gs.length);
     if(gs.length)h+='<div class="rows">'+gs.map(g=>gameRow(g,false,true)).join('')+'</div>';
   }
   return h+'</section>';

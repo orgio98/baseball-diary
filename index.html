@@ -768,7 +768,39 @@ function renderDay(){
   if(!list.length)return h+'<section class="panel empty">'+(S.team?esc(T[S.team].n)+'의 ':'')+'기록된 경기가 없는 날입니다.</section>';
   return h+'<div style="display:flex;flex-direction:column;gap:16px">'+list.map(gameCard).join('')+'</div>';
 }
+/* ---------- 팀 색 테마: 고른 팀의 대표색으로 강조색·전광판·바탕 톤을 바꾼다 ---------- */
+const THEME_VARS=['--accent','--accent-ink','--board','--board-ink','--board-dim','--bg','--surface','--soft','--line'];
+function hex2hsl(hex){
+  const n=parseInt(hex.slice(1),16),r=(n>>16&255)/255,g=(n>>8&255)/255,b=(n&255)/255,mx=Math.max(r,g,b),mn=Math.min(r,g,b),l=(mx+mn)/2,d=mx-mn;
+  let h=0,s=0;if(d){s=d/(1-Math.abs(2*l-1));h=mx===r?((g-b)/d)%6:mx===g?(b-r)/d+2:(r-g)/d+4;h=(h*60+360)%360}
+  return [h,s,l];
+}
+function hsl2rgb(h,s,l){const c=(1-Math.abs(2*l-1))*s,x=c*(1-Math.abs(h/60%2-1)),m=l-c/2;const [r,g,b]=h<60?[c,x,0]:h<120?[x,c,0]:h<180?[0,c,x]:h<240?[0,x,c]:h<300?[x,0,c]:[c,0,x];return [r+m,g+m,b+m]}
+const rgb2hex=a=>'#'+a.map(v=>Math.round(Math.min(1,Math.max(0,v))*255).toString(16).padStart(2,'0')).join('');
+const lum=a=>{const f=v=>v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4);return .2126*f(a[0])+.7152*f(a[1])+.0722*f(a[2])};
+const contrast=(a,b)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+function isDark(){const t=document.documentElement.getAttribute('data-theme');return t==='dark'||(t!=='light'&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)}
+function applyTeamTheme(){
+  const root=document.documentElement,key=(S.team||'')+'|'+isDark();
+  if(applyTeamTheme.key===key)return;applyTeamTheme.key=key;
+  const meta=document.querySelector('meta[name="theme-color"]');
+  if(!S.team||!T[S.team]){THEME_VARS.forEach(v=>root.style.removeProperty(v));if(meta)meta.content=isDark()?'#0a2a1f':'#1d5c43';return}
+  const dark=isDark(),[h,s0]=hex2hsl(T[S.team].col),s=Math.min(s0,.85),ts=Math.min(s0,.3);
+  const hsl=(ss,l)=>rgb2hex(hsl2rgb(h,ss,l));
+  const bg=hsl2rgb(h,dark?ts*.6:ts*.8,dark?.075:.962);
+  /* 강조색: 바탕과 충분히 구분될 때까지 밝기를 옮긴다 */
+  let l=dark?(s0<.1?.82:.62):(s0<.1?.2:.5),acc=hsl2rgb(h,s,l);
+  for(let i=0;i<40&&contrast(acc,bg)<(dark?6.5:4.3);i++){l+=dark?.01:-.01;acc=hsl2rgb(h,s,l)}
+  const set=(k,v)=>root.style.setProperty(k,v);
+  set('--accent',rgb2hex(acc));set('--accent-ink',dark?hsl(ts,.08):'#ffffff');
+  set('--board',hsl(Math.min(s0,.7),dark?.13:.2));set('--board-ink',hsl(ts,.95));set('--board-dim',hsl(Math.min(s0,.25),dark?.6:.72));
+  set('--bg',rgb2hex(bg));set('--surface',dark?hsl(ts*.6,.115):'#ffffff');set('--soft',hsl(dark?ts*.6:ts,dark?.155:.925));set('--line',hsl(dark?ts*.5:ts*.7,dark?.225:.845));
+  if(meta)meta.content=hsl(Math.min(s0,.7),dark?.13:.2);
+}
+if(window.matchMedia)try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>applyTeamTheme())}catch(e){}
+new MutationObserver(()=>applyTeamTheme()).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 function render(){
+  applyTeamTheme();
   const v=view();
   document.querySelectorAll('nav.tabs a').forEach(a=>{if(a.dataset.tab===v)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
   renderTeams();

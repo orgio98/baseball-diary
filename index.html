@@ -430,7 +430,7 @@ function setCursor(d){S.cursor=d;lsSet('bd-cursor',d)}
 /* ---------- 렌더 ---------- */
 function renderTeams(){
   $('teams').innerHTML='<button class="chip" data-act="team" data-team="" aria-pressed="'+(!S.team)+'">전체</button>'+
-    TEAMS.map(t=>'<button class="chip" data-act="team" data-team="'+t.c+'" aria-pressed="'+(S.team===t.c)+'">'+dot(t.c)+esc(t.n)+'</button>').join('');
+    TEAMS.slice().sort((x,y)=>(y.c==='HH')-(x.c==='HH')).map(t=>'<button class="chip" data-act="team" data-team="'+t.c+'" aria-pressed="'+(S.team===t.c)+'">'+dot(t.c)+esc(t.n)+'</button>').join('');
 }
 function scoreText(g){
   if(isFinal(g))return '<span class="sc">'+g.awayScore+' : '+g.homeScore+'</span>';

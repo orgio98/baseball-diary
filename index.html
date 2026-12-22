@@ -436,12 +436,12 @@ function scoreText(g){
   if(isFinal(g))return '<span class="sc">'+g.awayScore+' : '+g.homeScore+'</span>';
   return '<span class="sc">vs</span>';
 }
-function gameRow(g,full){
+function gameRow(g,full,noDate){
   const d=parse(g.date),r=S.team?resultFor(g,S.team):null;
   const meta=[parkName(g.stadium),g.note].filter(Boolean).map(esc).join(' · ');
   const cm=g.comment?'<span class="cm">“'+esc(!full&&g.comment.length>70?g.comment.slice(0,70)+'…':g.comment)+'”</span>':'';
   return '<button class="grow" data-act="open-day" data-date="'+esc(g.date)+'">'+
-    '<span class="when">'+pad(d.getMonth()+1)+'.'+pad(d.getDate())+' ('+DOW[d.getDay()]+') '+esc(g.time||'')+'</span>'+
+    '<span class="when">'+(noDate?'':pad(d.getMonth()+1)+'.'+pad(d.getDate())+' ('+DOW[d.getDay()]+') ')+esc(g.time||'')+'</span>'+
     '<span class="match">'+dot(g.away)+esc(tn(g.away))+' '+scoreText(g)+' '+esc(tn(g.home))+dot(g.home)+(g.attended?' <span class="pill s">직관</span>':'')+'</span>'+
     '<span>'+(pill(r)||statusPill(g))+'</span>'+
     ((meta||cm)?'<span class="meta">'+meta+(meta&&cm?' — ':'')+cm+'</span>':'')+
@@ -508,13 +508,13 @@ function renderMonth(){
     h+='<button class="cell'+(out?' out':'')+(k===today?' today':'')+'" data-act="open-day" data-date="'+k+'" aria-label="'+k+' '+gs.length+'경기"><span class="dn">'+d.getDate()+'</span>';
     if(!out){
       if(S.team)gs.forEach(g=>{const opp=g.away===S.team?g.home:g.away,r=resultFor(g,S.team);
-        h+='<span class="mini">'+(pill(r)||statusPill(g))+'<span class="tx">'+(g.home===S.team?'vs ':'@ ')+esc(tn(opp))+(isFinal(g)?' <span class="sc">'+(g.away===S.team?g.awayScore+':'+g.homeScore:g.homeScore+':'+g.awayScore)+'</span>':'')+(g.stadium?' · '+esc(g.stadium):'')+'</span>'+(g.comment?'<i class="memo" title="코멘트 있음"></i>':'')+'</span>'});
-      else if(gs.length<=2)gs.forEach(g=>{h+='<span class="mini"><span class="tx">'+esc(tn(g.away))+' '+(isFinal(g)?'<span class="sc">'+g.awayScore+':'+g.homeScore+'</span>':g.status==='canceled'?esc(g.cancelReason||'취소'):'vs')+' '+esc(tn(g.home))+(g.stadium?' · '+esc(g.stadium):'')+'</span>'+(g.comment?'<i class="memo" title="코멘트 있음"></i>':'')+'</span>'});
+        h+='<span class="mini">'+(pill(r)||(g.status==='canceled'?'<span class="pill s">취소</span>':statusPill(g)))+'<span class="tx">'+(g.home===S.team?'vs ':'@ ')+esc(tn(opp))+(isFinal(g)?' <span class="sc">'+(g.away===S.team?g.awayScore+':'+g.homeScore:g.homeScore+':'+g.awayScore)+'</span>':'')+(g.stadium?' · '+esc(g.stadium):'')+'</span>'+(g.comment?'<i class="memo" title="코멘트 있음"></i>':'')+'</span>'});
+      else if(gs.length<=2)gs.forEach(g=>{h+='<span class="mini"><span class="tx">'+esc(tn(g.away))+' '+(isFinal(g)?'<span class="sc">'+g.awayScore+':'+g.homeScore+'</span>':g.status==='canceled'?'취소':'vs')+' '+esc(tn(g.home))+(g.stadium?' · '+esc(g.stadium):'')+'</span>'+(g.comment?'<i class="memo" title="코멘트 있음"></i>':'')+'</span>'});
       else h+='<span class="mini">'+gs.length+'경기'+(gs.some(g=>g.comment)?' <i class="memo"></i>':'')+'</span>';
     }
     h+='</button>';
   }
-  h+='</div></section><section class="panel"><div class="phead"><h2>이달의 경기</h2></div>'+(list.length?'<div class="rows">'+list.map(gameRow).join('')+'</div>':'<div class="empty">이 달에 기록된 경기가 없습니다.</div>')+'</section>';
+  h+='</div></section><section class="panel"><div class="phead"><h2>이달의 경기</h2></div>'+(list.length?'<div class="rows">'+list.map(g=>gameRow(g)).join('')+'</div>':'<div class="empty">이 달에 기록된 경기가 없습니다.</div>')+'</section>';
   return h;
 }
 function renderWeek(){
@@ -524,7 +524,7 @@ function renderWeek(){
   for(let i=0;i<7;i++){
     const d=addDays(start,i),k=ymd(d),gs=list.filter(g=>g.date===k);
     h+='<div class="daytitle">'+(d.getMonth()+1)+'월 '+d.getDate()+'일 ('+DOW[d.getDay()]+') <span>'+(gs.length?gs.length+'경기':'경기 없음')+'</span></div>';
-    if(gs.length)h+='<div class="rows">'+gs.map(gameRow).join('')+'</div>';
+    if(gs.length)h+='<div class="rows">'+gs.map(g=>gameRow(g,false,true)).join('')+'</div>';
   }
   return h+'</section>';
 }
